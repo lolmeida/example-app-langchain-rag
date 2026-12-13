@@ -10,14 +10,15 @@
 
 ### Setup Python environment
 
-The Python version used when this was developed was 3.10.13
-
+Use Python 3.11 for local setup (the original demo used 3.10.13). The pinned
+ONNX Runtime dependencies cannot resolve on Python 3.12. OpenAI SDK 1.13.3
+also needs HTTPX 0.27.x for its `proxies` argument.
 
 ```bash
-python -mvenv .venv
+python3.11 -m venv .venv
 source .venv/bin/activate
-pip install -U pip
-pip install -r requirements.txt
+python -m pip install -r requirements.txt 'httpx==0.27.2'
+python -m pip check
 ```
 
 If you run into issues related to hnswlib or chroma-hnswlib while installing requirements you may need to install system package for the underlying package.
@@ -34,6 +35,58 @@ sudo apt install python3-hnswlib
 OPENAI_API_KEY="<Put your token here>"
 HUGGINGFACEHUB_API_TOKEN="<Put your token here>"
 ```
+
+### Reuse an existing OpenAI key without copying it
+
+From the repository root, if you already have a private `.env` in the sibling
+`Introduction-to-developing-ai-agents` directory, link it instead of creating a
+second copy. The link fails rather than overwriting an existing `.env`.
+
+```bash
+test ! -e .env && test ! -L .env && ln -s ../Introduction-to-developing-ai-agents/.env .env
+```
+
+To use this link with Streamlit without duplicating the key in TOML, create an
+ignored local launcher. Run this once; it leaves existing files untouched.
+
+```bash
+(
+  set -e
+  set -C
+  umask 077
+  mkdir -p .streamlit
+  cat > .streamlit/local_app.py <<'PYTHON'
+import os
+import runpy
+import sys
+from pathlib import Path
+
+import streamlit as st
+from dotenv import dotenv_values
+
+root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root))
+key = dotenv_values(root / ".env").get("OPENAI_API_KEY")
+if key:
+    st.session_state.setdefault("OPENAI_API_KEY", key)
+if token := os.environ.get("HUGGINGFACEHUB_API_TOKEN"):
+    st.session_state.setdefault("HUGGINGFACEHUB_API_TOKEN", token)
+runpy.run_path(str(root / "streamlit_app.py"), run_name="__main__")
+PYTHON
+  if [ ! -e .streamlit/secrets.toml ]; then
+    printf '\n' > .streamlit/secrets.toml
+  fi
+)
+```
+
+```bash
+python -m streamlit run .streamlit/local_app.py --server.address 127.0.0.1
+```
+
+Enter your Hugging Face token in the sidebar, or make
+`HUGGINGFACEHUB_API_TOKEN` available in the process environment. The app will
+not enable chat without that token. If you use this launcher, skip the separate
+secrets setup below.
 
 ### Setup Streamlit app secrets.
 
@@ -68,7 +121,8 @@ cat < .env >> .streamlit/secrets.toml
 python basic_chain.py
 ```
 
-2. Check that Streamlit and dependencies are working.
+2. Check that Streamlit and dependencies are working. If you linked an existing
+   key, use the local launcher above instead.
 
 ```bash
 streamlit run streamlit_app.py
